@@ -1,8 +1,10 @@
 {
-  "name": "gemini",
-  "command": "gemini",
+  "name": "agy",
+  "command": "agy",
   "additional_args": [
-    "--yolo"
+    "--sandbox",
+    "--print-timeout",
+    "30m"
   ],
   "env": {},
   "roles": {

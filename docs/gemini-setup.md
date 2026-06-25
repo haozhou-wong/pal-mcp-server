@@ -1,19 +1,8 @@
-# Gemini CLI Setup
+# Gemini CLI Setup (Legacy)
 
-> **Note**: While PAL MCP Server connects successfully to Gemini CLI, tool invocation is not working
-> correctly yet. We'll update this guide once the integration is fully functional.
+PAL no longer ships a Gemini CLI bridge. Gemini CLI integration was removed because the CLI path is no longer reliable for PAL MCP tool invocation.
 
-This guide explains how to configure PAL MCP Server to work with [Gemini CLI](https://github.com/google-gemini/gemini-cli).
-
-## Prerequisites
-
-- PAL MCP Server installed and configured
-- Gemini CLI installed
-- At least one API key configured in your `.env` file
-
-## Configuration
-
-1. Edit `~/.gemini/settings.json` and add:
+Use Antigravity CLI (`agy`) for external CLI subagents instead:
 
 ```json
 {
@@ -25,19 +14,6 @@ This guide explains how to configure PAL MCP Server to work with [Gemini CLI](ht
 }
 ```
 
-2. Replace `/path/to/pal-mcp-server` with your actual PAL MCP installation path (the folder name may still be `pal-mcp-server`).
+Place that entry in `~/.gemini/config/mcp_config.json`. The setup script writes it automatically when `agy` is installed.
 
-3. If the `pal-mcp-server` wrapper script doesn't exist, create it:
-
-```bash
-#!/bin/bash
-DIR="$(cd "$(dirname "$0")" && pwd)"
-cd "$DIR"
-exec .pal_venv/bin/python server.py "$@"
-```
-
-Then make it executable: `chmod +x pal-mcp-server`
-
-4. Restart Gemini CLI.
-
-All 15 PAL tools are now available in your Gemini CLI session.
+This does not affect Gemini model/API support. `GEMINI_API_KEY`, Gemini model aliases, and the native Gemini provider remain supported.

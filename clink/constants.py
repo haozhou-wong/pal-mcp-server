@@ -27,11 +27,11 @@ class CLIInternalDefaults:
 
 
 INTERNAL_DEFAULTS: dict[str, CLIInternalDefaults] = {
-    "gemini": CLIInternalDefaults(
-        parser="gemini_json",
-        additional_args=["-o", "json"],
+    "agy": CLIInternalDefaults(
+        parser="agy_text",
+        additional_args=["--print"],
         default_role_prompt="systemprompts/clink/default.txt",
-        runner="gemini",
+        runner="agy",
     ),
     "codex": CLIInternalDefaults(
         parser="codex_jsonl",

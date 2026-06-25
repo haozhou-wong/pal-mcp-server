@@ -66,8 +66,8 @@ class CLinkTool(SimpleTool):
         self._cli_names = self._registry.list_clients()
         self._role_map: dict[str, list[str]] = {name: self._registry.list_roles(name) for name in self._cli_names}
         self._all_roles: list[str] = sorted({role for roles in self._role_map.values() for role in roles})
-        if "gemini" in self._cli_names:
-            self._default_cli_name = "gemini"
+        if "agy" in self._cli_names:
+            self._default_cli_name = "agy"
         else:
             self._default_cli_name = self._cli_names[0] if self._cli_names else None
         self._active_system_prompt: str = ""
@@ -78,7 +78,7 @@ class CLinkTool(SimpleTool):
 
     def get_description(self) -> str:
         return (
-            "Link a request to an external AI CLI (Gemini CLI, Qwen CLI, etc.) through PAL MCP to reuse "
+            "Link a request to an external AI CLI (Antigravity CLI, Codex CLI, Claude Code, etc.) through PAL MCP to reuse "
             "their capabilities inside existing workflows."
         )
 
@@ -111,9 +111,7 @@ class CLinkTool(SimpleTool):
 
         if role_descriptions:
             cli_available = ", ".join(self._cli_names) if self._cli_names else "(none configured)"
-            default_text = (
-                f" Default: {self._default_cli_name}." if self._default_cli_name and len(self._cli_names) <= 1 else ""
-            )
+            default_text = f" Default: {self._default_cli_name}." if self._default_cli_name else ""
             cli_description = (
                 "Configured CLI client name (from conf/cli_clients). Available: " + cli_available + default_text
             )
@@ -151,9 +149,6 @@ class CLinkTool(SimpleTool):
             "required": ["prompt"],
             "additionalProperties": False,
         }
-
-        if len(self._cli_names) > 1:
-            schema["required"].append("cli_name")
 
         return schema
 
@@ -196,6 +191,7 @@ class CLinkTool(SimpleTool):
             prompt_text = await self._prepare_prompt_for_role(
                 request,
                 role_config,
+                client=client_config,
                 system_prompt=system_prompt_text,
                 include_system_prompt=include_system_prompt,
             )
@@ -266,6 +262,7 @@ class CLinkTool(SimpleTool):
         return await self._prepare_prompt_for_role(
             request,
             role_config,
+            client=client_config,
             system_prompt=system_prompt_text,
             include_system_prompt=include_system_prompt,
         )
@@ -275,6 +272,7 @@ class CLinkTool(SimpleTool):
         request: CLinkRequest,
         role: ResolvedCLIRole,
         *,
+        client: ResolvedCLIClient,
         system_prompt: str,
         include_system_prompt: bool,
     ) -> str:
@@ -282,7 +280,7 @@ class CLinkTool(SimpleTool):
         self._active_system_prompt = system_prompt
         try:
             user_content = self.handle_prompt_file_with_fallback(request).strip()
-            guidance = self._agent_capabilities_guidance()
+            guidance = self._agent_capabilities_guidance(client)
             file_section = self._format_file_references(self.get_request_files(request))
 
             sections: list[str] = []
@@ -438,9 +436,14 @@ class CLinkTool(SimpleTool):
         error_output = ToolOutput(status="error", content=message, content_type="text", metadata=metadata)
         raise ToolExecutionError(error_output.model_dump_json())
 
-    def _agent_capabilities_guidance(self) -> str:
+    def _agent_capabilities_guidance(self, client: ResolvedCLIClient) -> str:
+        runner_name = (client.runner or client.name).lower()
+        if runner_name == "agy":
+            agent_label = "Antigravity CLI (agy)"
+        else:
+            agent_label = f"{client.name} CLI"
         return (
-            "You are operating through the Gemini CLI agent. You have access to your full suite of "
+            f"You are operating through the {agent_label} agent. You have access to your full suite of "
             "CLI capabilities—including launching web searches, reading files, and using any other "
             "available tools. Gather current information yourself and deliver the final answer without "
             "asking the PAL MCP host to perform searches or file reads."

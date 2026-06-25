@@ -9,7 +9,7 @@
     - Configures environment files (.env)
     - Validates presence of required API keys
     - Cleans Python caches and obsolete Docker artifacts
-    - Offers automatic integration with Claude Desktop, Gemini CLI, VSCode, Cursor, Windsurf, and Trae
+    - Offers automatic integration with Claude Desktop, Antigravity CLI, VSCode, Cursor, Windsurf, and Trae
     - Manages configuration file backups (max 3 retained)
     - Allows real-time log following or server launch
 
@@ -1505,7 +1505,7 @@ function Invoke-McpClientConfiguration {
     # Handle CLI tools separately (they don't follow JSON config pattern)
     if (!$UseDocker) {
         Test-ClaudeCliIntegration $PythonPath $ServerPath
-        Test-GeminiCliIntegration (Split-Path $ServerPath -Parent)
+        Test-AntigravityCliIntegration (Split-Path $ServerPath -Parent)
         Test-QwenCliIntegration $PythonPath $ServerPath
     }
 }
@@ -1540,43 +1540,62 @@ function Test-ClaudeCliIntegration {
     }
 }
 
-function Test-GeminiCliIntegration {
+function Test-AntigravityCliIntegration {
     param([string]$ScriptDir)
+
+    if (!(Test-Command "agy")) {
+        return
+    }
     
     $palWrapper = Join-Path $ScriptDir "pal-mcp-server.cmd"
     
-    # Check if Gemini settings file exists (Windows path)
-    $geminiConfig = "$env:USERPROFILE\.gemini\settings.json"
-    if (!(Test-Path $geminiConfig)) {
-        return
+    # Antigravity CLI stores MCP server definitions in this shared config path.
+    $agyConfig = "$env:USERPROFILE\.gemini\config\mcp_config.json"
+    $agyConfigDir = Split-Path $agyConfig -Parent
+    if (!(Test-Path $agyConfigDir)) {
+        New-Item -ItemType Directory -Force -Path $agyConfigDir | Out-Null
     }
 
     # Load existing config
     $config = @{}
-    $configContent = Get-Content $geminiConfig -Raw -ErrorAction SilentlyContinue
-    if ($configContent) {
-        try { $config = $configContent | ConvertFrom-Json -ErrorAction Stop } catch { $config = @{} }
-    }
-    if ($null -eq $config -or $config -isnot [System.Collections.IDictionary]) {
-        $config = @{}
+    if (Test-Path $agyConfig) {
+        try {
+            Add-Type -AssemblyName System.Web.Extensions -ErrorAction SilentlyContinue
+            $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+            $serializer.MaxJsonLength = 67108864
+            $configContent = Get-Content $agyConfig -Raw -ErrorAction SilentlyContinue
+            if (![string]::IsNullOrWhiteSpace($configContent)) {
+                $config = $serializer.DeserializeObject($configContent)
+            }
+            if ($null -eq $config -or $config -isnot [System.Collections.IDictionary]) {
+                $config = @{}
+            }
+        }
+        catch {
+            Write-Warning "Unable to parse Antigravity CLI MCP config at $agyConfig ($_)."
+            $config = @{}
+        }
     }
 
-    if (-not $config.mcpServers -or $config.mcpServers -isnot [System.Collections.IDictionary]) {
-        $config.mcpServers = [ordered]@{}
+    if (-not $config.ContainsKey('mcpServers') -or $config['mcpServers'] -isnot [System.Collections.IDictionary]) {
+        $config['mcpServers'] = @{}
     }
 
-    $legacyRemoved = Remove-LegacyServerKeys $config.mcpServers
-    $palConfig = $config.mcpServers.pal
+    $legacyRemoved = Remove-LegacyServerKeys $config['mcpServers']
+    $palConfig = $null
+    if ($config['mcpServers'].Contains('pal') -and $config['mcpServers']['pal'] -is [System.Collections.IDictionary]) {
+        $palConfig = $config['mcpServers']['pal']
+    }
     $needsWrite = $legacyRemoved
 
     if ($palConfig) {
-        if ($palConfig.command -ne $palWrapper) {
-            $palConfig.command = $palWrapper
+        if ($palConfig['command'] -ne $palWrapper) {
+            $palConfig['command'] = $palWrapper
             $needsWrite = $true
         }
 
         if (!(Test-Path $palWrapper)) {
-            Write-Info "Creating wrapper script for Gemini CLI..."
+            Write-Info "Creating wrapper script for Antigravity CLI..."
             @"
 @echo off
 cd /d "%~dp0"
@@ -1590,26 +1609,28 @@ if exist ".pal_venv\Scripts\python.exe" (
         }
 
         if ($needsWrite) {
-            Manage-ConfigBackups -ConfigFilePath $geminiConfig | Out-Null
-            $config | ConvertTo-Json -Depth 10 | Out-File $geminiConfig -Encoding UTF8
-            Write-Success "Updated Gemini CLI configuration (cleaned legacy entries)"
-            Write-Host "  Config: $geminiConfig" -ForegroundColor Gray
-            Write-Host "  Restart Gemini CLI to use PAL MCP Server" -ForegroundColor Gray
+            if (Test-Path $agyConfig) {
+                Manage-ConfigBackups -ConfigFilePath $agyConfig | Out-Null
+            }
+            $config | ConvertTo-Json -Depth 10 | Out-File $agyConfig -Encoding UTF8
+            Write-Success "Updated Antigravity CLI configuration"
+            Write-Host "  Config: $agyConfig" -ForegroundColor Gray
+            Write-Host "  Restart Antigravity CLI to use PAL MCP Server" -ForegroundColor Gray
         }
         return
     }
 
-    # Ask user if they want to add PAL to Gemini CLI
+    # Ask user if they want to add PAL to Antigravity CLI
     Write-Host ""
-    $response = Read-Host "Configure PAL for Gemini CLI? (y/N)"
+    $response = Read-Host "Configure PAL for Antigravity CLI (agy)? (y/N)"
     if ($response -ne 'y' -and $response -ne 'Y') {
-        Write-Info "Skipping Gemini CLI integration"
+        Write-Info "Skipping Antigravity CLI integration"
         return
     }
     
     # Ensure wrapper script exists
     if (!(Test-Path $palWrapper)) {
-        Write-Info "Creating wrapper script for Gemini CLI..."
+        Write-Info "Creating wrapper script for Antigravity CLI..."
         @"
 @echo off
 cd /d "%~dp0"
@@ -1623,16 +1644,18 @@ if exist ".pal_venv\Scripts\python.exe" (
         Write-Success "Created pal-mcp-server.cmd wrapper script"
     }
     
-    # Update Gemini settings
-    Write-Info "Updating Gemini CLI configuration..."
+    # Update Antigravity settings
+    Write-Info "Updating Antigravity CLI configuration..."
     
     try {
         # Create backup with retention management
-        $backupPath = Manage-ConfigBackups $geminiConfig
+        if (Test-Path $agyConfig) {
+            $backupPath = Manage-ConfigBackups $agyConfig
+        }
         
         # Ensure mcpServers exists
-        if (-not $config.mcpServers -or $config.mcpServers -isnot [System.Collections.IDictionary]) {
-            $config.mcpServers = [ordered]@{}
+        if (-not $config.ContainsKey('mcpServers') -or $config['mcpServers'] -isnot [System.Collections.IDictionary]) {
+            $config['mcpServers'] = @{}
         }
         
         # Add pal server
@@ -1640,20 +1663,20 @@ if exist ".pal_venv\Scripts\python.exe" (
             command = $palWrapper
         }
         
-        $config.mcpServers | Add-Member -MemberType NoteProperty -Name "pal" -Value $palConfig -Force
+        $config['mcpServers']['pal'] = $palConfig
         
         # Write updated config
-        $config | ConvertTo-Json -Depth 10 | Out-File $geminiConfig -Encoding UTF8
+        $config | ConvertTo-Json -Depth 10 | Out-File $agyConfig -Encoding UTF8
         
-        Write-Success "Successfully configured Gemini CLI"
-        Write-Host "  Config: $geminiConfig" -ForegroundColor Gray
-        Write-Host "  Restart Gemini CLI to use PAL MCP Server" -ForegroundColor Gray
+        Write-Success "Successfully configured Antigravity CLI"
+        Write-Host "  Config: $agyConfig" -ForegroundColor Gray
+        Write-Host "  Restart Antigravity CLI to use PAL MCP Server" -ForegroundColor Gray
         
     }
     catch {
-        Write-Error "Failed to update Gemini CLI config: $_"
+        Write-Error "Failed to update Antigravity CLI config: $_"
         Write-Host ""
-        Write-Host "Manual config location: $geminiConfig"
+        Write-Host "Manual config location: $agyConfig"
         Write-Host "Add this configuration:"
         Write-Host @"
 {
@@ -1972,7 +1995,7 @@ function Show-ConfigInstructions {
     Write-Host "✓ Cursor" -ForegroundColor White
     Write-Host "✓ Windsurf" -ForegroundColor White
     Write-Host "✓ Trae" -ForegroundColor White
-    Write-Host "✓ Gemini CLI" -ForegroundColor White
+    Write-Host "✓ Antigravity CLI" -ForegroundColor White
     Write-Host "✓ Qwen CLI" -ForegroundColor White
     Write-Host ""
     Write-Host "The script automatically detects and configures compatible clients." -ForegroundColor Gray

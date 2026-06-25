@@ -113,8 +113,8 @@ Create `.mcp.json` in your project root:
 }
 ```
 
-**For Gemini CLI:**
-Edit `~/.gemini/settings.json`:
+**For Antigravity CLI (agy):**
+Edit `~/.gemini/config/mcp_config.json`:
 
 ```json
 {
@@ -336,23 +336,21 @@ tool_timeout_sec = 1200      # default is 60 seconds; setup script pre-populates
 
 `startup_timeout_sec` covers the initial handshake/list tools step, while `tool_timeout_sec` governs each tool call. Raise the latter if the providers your MCP server invokes routinely need more than 20 minutes.
 
-### Gemini CLI
+### Antigravity CLI
 
-Gemini uses a single `timeout` field per server inside `~/.gemini/settings.json`. Set it to at least five minutes (values are milliseconds):
+Antigravity CLI stores MCP server definitions in `~/.gemini/config/mcp_config.json`. The setup script writes a PAL wrapper entry automatically when `agy` is installed:
 
 ```json
 {
   "mcpServers": {
     "pal": {
-      "command": "uvx",
-      "args": ["pal-mcp-server"],
-      "timeout": 300000
+      "command": "/path/to/pal-mcp-server/pal-mcp-server"
     }
   }
 }
 ```
 
-Versions 0.2.1 and newer currently ignore values above ~60 seconds for some transports due to a known regression; if you still see premature disconnects we recommend breaking work into smaller calls or watching the Gemini CLI release notes for the fix.
+For `clink` subagents, PAL invokes Antigravity with `agy --print --sandbox --print-timeout 30m` by default.
 
 **Important notes:**
 - ⭐ **No restart needed** - Changes take effect immediately 
@@ -371,8 +369,10 @@ Versions 0.2.1 and newer currently ignore values above ~60 seconds for some tran
 2. Run `claude` from your project directory  
 3. Try: `"Use pal to chat about Python best practices"`
 
-### For Gemini CLI:
-**Note**: While PAL MCP connects to Gemini CLI, tool invocation isn't working correctly yet. See [Gemini CLI Setup](gemini-setup.md) for updates.
+### For Antigravity CLI:
+1. Restart Antigravity CLI if it's running.
+2. Start `agy` from your project directory.
+3. Try: `"Use pal to list available models"` or `"Use clink with agy to summarize this repo"`.
 
 ### For Qwen Code CLI:
 1. Restart the Qwen Code CLI if it's running (`qwen exit`).

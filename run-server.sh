@@ -1623,31 +1623,30 @@ EOF
     fi
 }
 
-# Check and update Gemini CLI configuration
-check_gemini_cli_integration() {
+# Check and update Antigravity CLI configuration
+check_antigravity_cli_integration() {
     local script_dir="$1"
     local pal_wrapper="$script_dir/pal-mcp-server"
 
-    # Check if Gemini settings file exists
-    local gemini_config="$HOME/.gemini/settings.json"
-    if [[ ! -f "$gemini_config" ]]; then
-        # Gemini CLI not installed or not configured
+    if ! command -v agy &> /dev/null; then
         return 0
     fi
+
+    local agy_config="$HOME/.gemini/config/mcp_config.json"
 
     # Clean up legacy zen entries and detect existing pal configuration
     local legacy_names_csv
     legacy_names_csv=$(IFS=,; echo "${LEGACY_MCP_NAMES[*]}")
 
-    local gemini_status
-    gemini_status=$(
-        PAL_LEGACY_NAMES="$legacy_names_csv" PAL_WRAPPER="$pal_wrapper" PAL_GEMINI_CONFIG="$gemini_config" python3 - <<'PY' 2>/dev/null
+    local agy_status
+    agy_status=$(
+        PAL_LEGACY_NAMES="$legacy_names_csv" PAL_WRAPPER="$pal_wrapper" PAL_AGY_CONFIG="$agy_config" python3 - <<'PY' 2>/dev/null
 import json
 import os
 import pathlib
 import sys
 
-config_path = pathlib.Path(os.environ["PAL_GEMINI_CONFIG"])
+config_path = pathlib.Path(os.environ["PAL_AGY_CONFIG"])
 legacy = [n for n in os.environ.get("PAL_LEGACY_NAMES", "").split(",") if n]
 wrapper = os.environ["PAL_WRAPPER"]
 
@@ -1655,7 +1654,8 @@ changed = False
 has_pal = False
 
 try:
-    data = json.loads(config_path.read_text())
+    text = config_path.read_text() if config_path.exists() else ""
+    data = json.loads(text) if text.strip() else {}
 except Exception:
     data = {}
 
@@ -1681,7 +1681,7 @@ if isinstance(pal_cfg, dict):
 
 if changed:
     config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text(json.dumps(data, indent=2))
+    config_path.write_text(json.dumps(data, indent=2) + "\n")
 
 status = ("CHANGED" if changed else "UNCHANGED") + ":" + ("HAS_PAL" if has_pal else "NO_PAL")
 sys.stdout.write(status)
@@ -1689,33 +1689,33 @@ sys.exit(0)
 PY
     ) || true
 
-    local gemini_changed=false
-    local gemini_has_pal=false
-    [[ "$gemini_status" == CHANGED:* ]] && gemini_changed=true
-    [[ "$gemini_status" == *:HAS_PAL ]] && gemini_has_pal=true
+    local agy_changed=false
+    local agy_has_pal=false
+    [[ "$agy_status" == CHANGED:* ]] && agy_changed=true
+    [[ "$agy_status" == *:HAS_PAL ]] && agy_has_pal=true
 
-    if [[ "$gemini_has_pal" == true ]]; then
-        if [[ "$gemini_changed" == true ]]; then
-            print_success "Removed legacy Gemini MCP entries"
+    if [[ "$agy_has_pal" == true ]]; then
+        if [[ "$agy_changed" == true ]]; then
+            print_success "Updated Antigravity CLI MCP configuration"
         fi
         return 0
     fi
 
-    # Ask user if they want to add PAL to Gemini CLI
+    # Ask user if they want to add PAL to Antigravity CLI
     echo ""
-    read -p "Configure PAL for Gemini CLI? (Y/n): " -n 1 -r
+    read -p "Configure PAL for Antigravity CLI (agy)? (Y/n): " -n 1 -r
     echo ""
     if [[ $REPLY =~ ^[Nn]$ ]]; then
-        print_info "Skipping Gemini CLI integration"
+        print_info "Skipping Antigravity CLI integration"
         return 0
     fi
 
     # Ensure wrapper script exists
     if [[ ! -f "$pal_wrapper" ]]; then
-        print_info "Creating wrapper script for Gemini CLI..."
+        print_info "Creating wrapper script for Antigravity CLI..."
         cat > "$pal_wrapper" << 'EOF'
 #!/bin/bash
-# Wrapper script for Gemini CLI compatibility
+# Wrapper script for Antigravity CLI compatibility
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR"
 exec .pal_venv/bin/python server.py "$@"
@@ -1724,46 +1724,62 @@ EOF
         print_success "Created pal-mcp-server wrapper script"
     fi
 
-    # Update Gemini settings
-    print_info "Updating Gemini CLI configuration..."
+    # Update Antigravity MCP settings
+    print_info "Updating Antigravity CLI configuration..."
 
-    # Create backup
-    cp "$gemini_config" "${gemini_config}.backup_$(date +%Y%m%d_%H%M%S)"
+    mkdir -p "$(dirname "$agy_config")"
+    if [[ -f "$agy_config" ]]; then
+        cp "$agy_config" "${agy_config}.backup_$(date +%Y%m%d_%H%M%S)"
+    fi
 
     # Add pal configuration using Python for proper JSON handling
     local temp_file=$(mktemp)
-    python3 -c "
+    PAL_WRAPPER="$pal_wrapper" PAL_AGY_CONFIG="$agy_config" PAL_TEMP_FILE="$temp_file" python3 - <<'PY'
 import json
+import os
+import pathlib
 import sys
 
 try:
-    with open('$gemini_config', 'r') as f:
-        config = json.load(f)
+    config_path = pathlib.Path(os.environ['PAL_AGY_CONFIG'])
+    temp_path = pathlib.Path(os.environ['PAL_TEMP_FILE'])
+    wrapper = os.environ['PAL_WRAPPER']
+
+    text = config_path.read_text() if config_path.exists() else ''
+    config = json.loads(text) if text.strip() else {}
+    if not isinstance(config, dict):
+        config = {}
 
     # Ensure mcpServers exists
-    if 'mcpServers' not in config:
+    if not isinstance(config.get('mcpServers'), dict):
         config['mcpServers'] = {}
 
     # Add pal server
     config['mcpServers']['pal'] = {
-        'command': '$pal_wrapper'
+        'command': wrapper
     }
 
-    with open('$temp_file', 'w') as f:
-        json.dump(config, f, indent=2)
+    temp_path.write_text(json.dumps(config, indent=2) + '\n')
 
 except Exception as e:
     print(f'Error processing config: {e}', file=sys.stderr)
     sys.exit(1)
-" && mv "$temp_file" "$gemini_config"
-
-    if [[ $? -eq 0 ]]; then
-        print_success "Successfully configured Gemini CLI"
-        echo "  Config: $gemini_config"
-        echo "  Restart Gemini CLI to use PAL MCP Server"
+PY
+    local update_status=$?
+    if [[ $update_status -eq 0 ]]; then
+        mv "$temp_file" "$agy_config"
+        update_status=$?
     else
-        print_error "Failed to update Gemini CLI config"
-        echo "Manual config location: $gemini_config"
+        rm -f "$temp_file"
+    fi
+
+    if [[ $update_status -eq 0 ]]; then
+        print_success "Successfully configured Antigravity CLI"
+        echo "  Config: $agy_config"
+        echo "  Restart Antigravity CLI to use PAL MCP Server"
+    else
+        print_error "Failed to update Antigravity CLI config"
+        echo "Manual config location: $agy_config"
         echo "Add this configuration:"
         cat << EOF
 {
@@ -2303,7 +2319,7 @@ display_config_instructions() {
     local python_cmd="$1"
     local server_path="$2"
 
-    # Get script directory for Gemini CLI config
+    # Get script directory for CLI config examples
     local script_dir=$(dirname "$server_path")
 
     echo ""
@@ -2393,8 +2409,8 @@ EOF
     print_info "3. Restart Claude Desktop after updating the config file"
     echo ""
 
-    print_info "For Gemini CLI:"
-    echo "   Add this configuration to ~/.gemini/settings.json:"
+    print_info "For Antigravity CLI (agy):"
+    echo "   Add this configuration to ~/.gemini/config/mcp_config.json:"
     echo ""
     cat << EOF
    {
@@ -2692,8 +2708,8 @@ main() {
     check_claude_cli_integration "$python_cmd" "$server_path"
     check_claude_desktop_integration "$python_cmd" "$server_path"
 
-    # Step 10: Check Gemini CLI integration
-    check_gemini_cli_integration "$script_dir"
+    # Step 10: Check Antigravity CLI integration
+    check_antigravity_cli_integration "$script_dir"
 
     # Step 11: Check Codex CLI integration
     check_codex_cli_integration

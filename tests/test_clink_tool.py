@@ -14,13 +14,13 @@ async def test_clink_tool_execute(monkeypatch):
 
     async def fake_run(**kwargs):
         return AgentOutput(
-            parsed=ParsedCLIResponse(content="Hello from Gemini", metadata={"model_used": "gemini-2.5-pro"}),
-            sanitized_command=["gemini", "-o", "json"],
+            parsed=ParsedCLIResponse(content="Hello from Antigravity", metadata={}),
+            sanitized_command=["agy", "--print"],
             returncode=0,
-            stdout='{"response": "Hello from Gemini"}',
+            stdout="Hello from Antigravity",
             stderr="",
             duration_seconds=0.42,
-            parser_name="gemini_json",
+            parser_name="agy_text",
             output_file_content=None,
         )
 
@@ -35,7 +35,7 @@ async def test_clink_tool_execute(monkeypatch):
 
     arguments = {
         "prompt": "Summarize the project",
-        "cli_name": "gemini",
+        "cli_name": "agy",
         "role": "default",
         "absolute_file_paths": [],
         "images": [],
@@ -46,19 +46,23 @@ async def test_clink_tool_execute(monkeypatch):
 
     payload = json.loads(results[0].text)
     assert payload["status"] in {"success", "continuation_available"}
-    assert "Hello from Gemini" in payload["content"]
+    assert "Hello from Antigravity" in payload["content"]
     metadata = payload.get("metadata", {})
-    assert metadata.get("cli_name") == "gemini"
-    assert metadata.get("command") == ["gemini", "-o", "json"]
+    assert metadata.get("cli_name") == "agy"
+    assert metadata.get("command") == ["agy", "--print"]
 
 
 def test_registry_lists_roles():
     registry = get_registry()
     clients = registry.list_clients()
-    assert {"codex", "gemini"}.issubset(set(clients))
-    roles = registry.list_roles("gemini")
+    assert {"agy", "codex"}.issubset(set(clients))
+    assert "gemini" not in clients
+    roles = registry.list_roles("agy")
     assert "default" in roles
     assert "default" in registry.list_roles("codex")
+    agy_client = registry.get_client("agy")
+    assert agy_client.internal_args == ["--print"]
+    assert agy_client.config_args == ["--sandbox", "--print-timeout", "30m"]
     codex_client = registry.get_client("codex")
     # Verify codex uses --enable web_search_request (not --search which is unsupported by exec)
     assert codex_client.config_args == [
@@ -69,6 +73,16 @@ def test_registry_lists_roles():
     ]
 
 
+def test_clink_schema_keeps_cli_name_optional_with_agy_default():
+    tool = CLinkTool()
+
+    schema = tool.get_input_schema()
+
+    assert "cli_name" not in schema["required"]
+    assert "agy" in schema["properties"]["cli_name"]["enum"]
+    assert "Default: agy" in schema["properties"]["cli_name"]["description"]
+
+
 @pytest.mark.asyncio
 async def test_clink_tool_defaults_to_first_cli(monkeypatch):
     tool = CLinkTool()
@@ -76,12 +90,12 @@ async def test_clink_tool_defaults_to_first_cli(monkeypatch):
     async def fake_run(**kwargs):
         return AgentOutput(
             parsed=ParsedCLIResponse(content="Default CLI response", metadata={"events": ["foo"]}),
-            sanitized_command=["gemini"],
+            sanitized_command=["agy"],
             returncode=0,
-            stdout='{"response": "Default CLI response"}',
+            stdout="Default CLI response",
             stderr="",
             duration_seconds=0.1,
-            parser_name="gemini_json",
+            parser_name="agy_text",
             output_file_content=None,
         )
 
