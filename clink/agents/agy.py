@@ -14,6 +14,11 @@ class AgyAgent(BaseCLIAgent):
     def __init__(self, client: ResolvedCLIClient):
         super().__init__(client)
 
+    def _prompt_argv(self, prompt: str) -> tuple[list[str], list[str]]:
+        # Antigravity's print mode requires the prompt as the value of --print
+        # (a Go string flag) and ignores stdin entirely.
+        return ["--print", prompt], ["--print", "<prompt>"]
+
     def _recover_from_error(
         self,
         *,

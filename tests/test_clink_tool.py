@@ -61,7 +61,7 @@ def test_registry_lists_roles():
     assert "default" in roles
     assert "default" in registry.list_roles("codex")
     agy_client = registry.get_client("agy")
-    assert agy_client.internal_args == ["--print"]
+    assert agy_client.internal_args == []
     assert agy_client.config_args == ["--sandbox", "--print-timeout", "30m"]
     codex_client = registry.get_client("codex")
     # Verify codex uses --enable web_search_request (not --search which is unsupported by exec)

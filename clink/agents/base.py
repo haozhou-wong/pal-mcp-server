@@ -78,7 +78,13 @@ class BaseCLIAgent:
             )
         command[0] = resolved_executable
 
+        prompt_delivery = self._prompt_argv(prompt)
+        stdin_payload: str | None = prompt if prompt_delivery is None else None
         sanitized_command = list(command)
+        if prompt_delivery is not None:
+            prompt_args, sanitized_prompt_args = prompt_delivery
+            command.extend(prompt_args)
+            sanitized_command.extend(sanitized_prompt_args)
 
         cwd = str(self.client.working_dir) if self.client.working_dir else None
         limit = DEFAULT_STREAM_LIMIT
@@ -101,7 +107,7 @@ class BaseCLIAgent:
             except KeyError as exc:  # pragma: no cover - defensive
                 raise CLIAgentError(f"Invalid output flag template '{flag_template}': missing placeholder {exc}")
             command_with_output_flag.extend(shlex.split(rendered_flag))
-            sanitized_command = list(command_with_output_flag)
+            sanitized_command.extend(shlex.split(rendered_flag))
 
         self._logger.debug("Executing CLI command: %s", " ".join(sanitized_command))
         if cwd:
@@ -119,10 +125,12 @@ class BaseCLIAgent:
             )
         except FileNotFoundError as exc:
             raise CLIAgentError(f"Executable not found for CLI '{self.client.name}': {exc}") from exc
+        except (OSError, ValueError) as exc:
+            raise CLIAgentError(f"Failed to launch CLI '{self.client.name}': {exc}") from exc
 
         try:
             stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                process.communicate(prompt.encode("utf-8")),
+                process.communicate(stdin_payload.encode("utf-8") if stdin_payload is not None else None),
                 timeout=self.client.timeout_seconds,
             )
         except asyncio.TimeoutError as exc:
@@ -189,6 +197,15 @@ class BaseCLIAgent:
             parser_name=self._parser.name,
             output_file_content=output_file_content,
         )
+
+    def _prompt_argv(self, prompt: str) -> tuple[list[str], list[str]] | None:
+        """Return (argv, sanitized argv) delivering the prompt, or None to send it on stdin.
+
+        The sanitized argv is used for logging and response metadata; it must mask
+        the prompt text itself while keeping the surrounding flags intact.
+        """
+
+        return None
 
     def _build_command(self, *, role: ResolvedCLIRole, system_prompt: str | None) -> list[str]:
         base = list(self.client.executable)

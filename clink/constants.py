@@ -29,7 +29,6 @@ class CLIInternalDefaults:
 INTERNAL_DEFAULTS: dict[str, CLIInternalDefaults] = {
     "agy": CLIInternalDefaults(
         parser="agy_text",
-        additional_args=["--print"],
         default_role_prompt="systemprompts/clink/default.txt",
         runner="agy",
     ),
